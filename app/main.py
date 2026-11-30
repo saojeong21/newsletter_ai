@@ -514,3 +514,56 @@ async def backfill_briefing_category(request: Request):
             skipped.append(url)
 
     return {"status": "ok", "updated": updated, "skipped": skipped}
+
+
+@app.post("/api/briefing/update", summary="브리핑 항목 내용 정정 (에이전트용)")
+async def update_briefing(request: Request):
+    """이미 저장된 Instinct 브리핑 항목의 제목/요약/원문을 URL 기준으로 갱신한다.
+
+    body: {
+        "updates": [
+            {"url": str, "title": str?, "summary": str?, "fulltext": str?},
+            ...
+        ]
+    }
+    url은 필수이며, 나머지 필드 중 하나 이상이 있어야 한다. 없는 필드는 기존 값을 유지한다.
+    """
+    _verify_cron_secret(request)
+    data = await request.json()
+    updates = data.get("updates")
+    if not isinstance(updates, list) or not updates:
+        raise HTTPException(status_code=400, detail="updates 배열이 필요합니다")
+    if len(updates) > 200:
+        raise HTTPException(status_code=400, detail="updates는 한 번에 최대 200개까지 가능합니다")
+
+    updated = 0
+    skipped: list = []
+    for raw in updates:
+        url = (raw.get("url") or "").strip()
+        if not url:
+            skipped.append("(url 없음)")
+            continue
+
+        fields: dict = {}
+        title = (raw.get("title") or "").strip()
+        if title:
+            fields["title"] = title
+        summary = (raw.get("summary") or "").strip()
+        if summary:
+            # save_briefing_item과 동일한 규칙: summary_ko에 전체, description에는 200자 미리보기
+            fields["summary_ko"] = summary
+            fields["description"] = (summary[:200] + "...") if len(summary) > 200 else summary
+        fulltext = (raw.get("fulltext") or "").strip()
+        if fulltext:
+            fields["full_text"] = fulltext
+
+        if not fields:
+            skipped.append(url)
+            continue
+        try:
+            updated += supabase_db.update_briefing_item(url, fields)
+        except Exception as e:
+            logger.error(f"브리핑 항목 정정 실패: {url} — {e}")
+            skipped.append(url)
+
+    return {"status": "ok", "updated": updated, "skipped": skipped}

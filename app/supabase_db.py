@@ -428,6 +428,22 @@ def get_briefing_items_for_day(day: str, limit: int = 500) -> List[ArticleRow]:
         return [ArticleRow.from_dict(row) for row in resp.json()]
 
 
+def update_briefing_item(url: str, fields: dict) -> int:
+    """Instinct 브리핑 행의 지정 필드만 갱신한다 (카드 내용 정정용). 갱신된 행 수를 반환."""
+    if not fields:
+        return 0
+    with _client() as c:
+        resp = c.patch(
+            f"{_base_url()}/{TABLE}",
+            headers=_service_headers(),
+            params={"url": f"eq.{url}", "source_name": f"eq.{BRIEFING_SOURCE_NAME}"},
+            json=fields,
+        )
+        resp.raise_for_status()
+        rows = resp.json()
+        return len(rows) if isinstance(rows, list) else 0
+
+
 def set_briefing_category(url: str, category: Optional[str]) -> int:
     """Instinct 브리핑 행의 category를 갱신한다 (백필용). 갱신된 행 수를 반환."""
     with _client() as c:
