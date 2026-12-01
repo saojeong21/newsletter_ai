@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{% if briefing %}{{ briefing.date_label }} 피클’s 모닝 브리핑{% else %}피클’s 모닝 브리핑{% endif %} — AI 뉴스레터{% endblock %}
+{% block title %}{% if briefing %}{{ briefing.date_label }} 피클’s {{ briefing.edition_label }} 브리핑{% else %}피클’s 모닝 브리핑{% endif %} — AI 뉴스레터{% endblock %}
 
 {% block content %}
 
@@ -22,10 +22,10 @@
 <section class="page-hero briefing-hero" aria-labelledby="briefingTitle">
     <div class="hero-pill" aria-hidden="true">
         <span class="hero-pill-dot"></span>
-        피클’s 모닝 브리핑 · 매일 오전 10시
+        피클’s {{ briefing.edition_label }} 브리핑 · {{ briefing.edition_schedule }}
     </div>
 
-    <h1 class="hero-title" id="briefingTitle">{{ briefing.date_label }} 피클’s 모닝 브리핑</h1>
+    <h1 class="hero-title" id="briefingTitle">{{ briefing.date_label }} 피클’s {{ briefing.edition_label }} 브리핑</h1>
 
     {% if briefing.headline %}
     <p class="briefing-headline">{{ briefing.headline }}</p>
@@ -62,6 +62,9 @@
             onchange="location.href='/briefing?date=' + this.value"
             aria-label="날짜를 선택하면 해당 날짜 브리핑으로 이동합니다"
         >
+        {% if sibling_date %}
+        <a href="/briefing?date={{ sibling_date }}" class="btn btn-ghost btn-sm">{{ sibling_label }} 브리핑 보기 →</a>
+        {% endif %}
         {% if newer_date %}
         <a href="/briefing?date={{ newer_date }}" class="btn btn-ghost btn-sm">← 최신 브리핑</a>
         {% endif %}
@@ -79,12 +82,12 @@
 <nav class="date-nav" aria-label="브리핑 날짜 목록">
     <span class="date-nav-label">브리핑 날짜:</span>
     <div class="date-chips">
-        {% for d in available_dates[:10] %}
+        {% for d in date_options %}
         <a
-            href="/briefing?date={{ d }}"
-            class="date-chip {% if d == briefing.date %}active{% endif %}"
-            {% if d == briefing.date %}aria-current="page"{% endif %}
-        >{{ d }}</a>
+            href="/briefing?date={{ d.key }}"
+            class="date-chip {% if d.key == briefing.key %}active{% endif %}"
+            {% if d.key == briefing.key %}aria-current="page"{% endif %}
+        >{{ d.label }}</a>
         {% endfor %}
     </div>
 </nav>
@@ -231,7 +234,7 @@
 <div class="empty-state" role="main">
     <div class="empty-icon" aria-hidden="true">☕</div>
     <h2 class="empty-title">{{ briefing.date_label }} 브리핑이 비어 있습니다</h2>
-    <p class="empty-desc">이 날짜의 JSON에 아직 항목이 없습니다.<br>data/briefings/{{ briefing.date }}.json 을 채워 커밋하면 바로 반영됩니다.</p>
+    <p class="empty-desc">이 날짜의 JSON에 아직 항목이 없습니다.<br>data/briefings/{{ briefing.key }}.json 을 채워 커밋하면 바로 반영됩니다.</p>
 </div>
 
 {% endif %}

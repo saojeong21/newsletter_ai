@@ -1,12 +1,14 @@
-# 모닝 브리핑 데이터 로더
-# 저장소의 data/briefings/YYYY-MM-DD.json 파일을 읽어 /briefing 화면에 필요한 형태로 변환한다.
-# 매일 아침 10시 브리핑 JSON을 커밋·푸시하면 Vercel 자동 배포로 화면이 갱신된다.
+# 브리핑 데이터 로더
+# 저장소의 data/briefings/*.json 파일을 읽어 /briefing 화면에 필요한 형태로 변환한다.
+#   모닝  : data/briefings/YYYY-MM-DD.json         (에디션 기본값 morning)
+#   이브닝: data/briefings/YYYY-MM-DD-evening.json (에디션 evening)
+# 브리핑 JSON을 커밋·푸시하면 Vercel 자동 배포로 화면이 갱신된다.
 
 import json
 import logging
 import os
 from datetime import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +31,13 @@ SECTION_DEFAULTS = [
 
 WEEKDAYS_KO = ["월", "화", "수", "목", "금", "토", "일"]
 
+# 파일 키 규칙: 'YYYY-MM-DD'(모닝) / 'YYYY-MM-DD-evening'(이브닝)
+EVENING_SUFFIX = "-evening"
+DATE_FORMAT = "%Y-%m-%d"
+DEFAULT_EDITION = "morning"
+EDITION_LABELS = {"morning": "모닝", "evening": "이브닝"}
+EDITION_SCHEDULES = {"morning": "매일 오전 10시", "evening": "매일 오후 6시"}
+
 
 def briefing_dir() -> Optional[str]:
     """브리핑 JSON 디렉터리 경로. 없으면 None."""
@@ -38,8 +47,37 @@ def briefing_dir() -> Optional[str]:
     return None
 
 
+def parse_key(stem: str) -> Optional[Tuple[str, str]]:
+    """브리핑 키를 (날짜, 에디션)으로 나눈다. 형식이 아니면 None.
+
+    '2026-12-02'         → ('2026-12-02', 'morning')
+    '2026-12-02-evening' → ('2026-12-02', 'evening')
+    """
+    if not stem:
+        return None
+    day = stem
+    edition = DEFAULT_EDITION
+    if stem.endswith(EVENING_SUFFIX):
+        day = stem[: -len(EVENING_SUFFIX)]
+        edition = "evening"
+    try:
+        datetime.strptime(day, DATE_FORMAT)
+    except ValueError:
+        return None
+    return day, edition
+
+
+def _sort_key(stem: str):
+    """최신순 정렬 키. 같은 날짜라면 이브닝이 모닝보다 뒤(=더 최신)에 온다."""
+    parsed = parse_key(stem)
+    if not parsed:
+        return ("", 0)
+    day, edition = parsed
+    return (day, 1 if edition == "evening" else 0)
+
+
 def available_dates() -> List[str]:
-    """브리핑이 있는 날짜 목록 (최신순)."""
+    """브리핑이 있는 날짜 키 목록 (최신순). 모닝·이브닝 키를 모두 포함한다."""
     directory = briefing_dir()
     if not directory:
         return []
@@ -55,18 +93,63 @@ def available_dates() -> List[str]:
         if not name.endswith(".json"):
             continue
         stem = name[:-5]
-        try:
-            datetime.strptime(stem, "%Y-%m-%d")
-        except ValueError:
+        if parse_key(stem) is None:
             continue
         dates.append(stem)
 
-    return sorted(dates, reverse=True)
+    return sorted(dates, key=_sort_key, reverse=True)
 
 
 def latest_date() -> Optional[str]:
     dates = available_dates()
     return dates[0] if dates else None
+
+
+def resolve_key(value: str, dates: Optional[List[str]] = None) -> Optional[str]:
+    """URL 등에서 받은 날짜 값을 실제로 존재하는 브리핑 키로 해석한다.
+
+    'YYYY-MM-DD'는 그날 모닝을 우선하고, 모닝이 없으면 이브닝으로 연결한다.
+    형식이 아니거나 해당 브리핑이 없으면 None(호출 측에서 최신 브리핑으로 대체).
+    """
+    raw = (value or "").strip()
+    if raw.endswith(".json"):
+        raw = raw[: -len(".json")]
+    day_edition = parse_key(raw)
+    if not day_edition:
+        return None
+
+    day, edition = day_edition
+    known = list(available_dates() if dates is None else dates)
+    if raw in known:
+        return raw
+    if edition == DEFAULT_EDITION:
+        evening = f"{day}{EVENING_SUFFIX}"
+        if evening in known:
+            return evening
+    return None
+
+
+def sibling_key(stem: str, dates: Optional[List[str]] = None) -> Optional[str]:
+    """같은 날짜의 반대 에디션 키. 없으면 None."""
+    parsed = parse_key(stem)
+    if not parsed:
+        return None
+    day, edition = parsed
+    other = day if edition == "evening" else f"{day}{EVENING_SUFFIX}"
+    known = list(available_dates() if dates is None else dates)
+    return other if other in known else None
+
+
+def date_option(stem: str) -> Dict[str, str]:
+    """날짜 칩 표시용 정보. 키는 그대로 두고 라벨만 보기 좋게 만든다."""
+    day, edition = parse_key(stem) or (stem, DEFAULT_EDITION)
+    return {
+        "key": stem,
+        "date": day,
+        "edition": edition,
+        "edition_label": EDITION_LABELS.get(edition, EDITION_LABELS[DEFAULT_EDITION]),
+        "label": f"{day} {EDITION_LABELS.get(edition, EDITION_LABELS[DEFAULT_EDITION])}",
+    }
 
 
 def _format_time(published_at: str, briefing_date: str) -> str:
@@ -127,9 +210,27 @@ def _build_section(definition: dict, raw: dict, briefing_date: str) -> dict:
     }
 
 
-def build_view(data: dict) -> dict:
-    """JSON 원본을 화면 렌더링용 구조로 변환한다."""
-    briefing_date = data.get("date") or ""
+def build_view(data: dict, key: Optional[str] = None) -> dict:
+    """JSON 원본을 화면 렌더링용 구조로 변환한다.
+
+    key는 파일 키('2026-12-02' / '2026-12-02-evening'). 에디션 판단에 쓰고,
+    날짜 라벨·시각 표시는 키의 날짜 부분(YYYY-MM-DD)을 기준으로 계산한다.
+    """
+    parsed_key = parse_key(key) if key else None
+    key_day = parsed_key[0] if parsed_key else ""
+    key_edition = parsed_key[1] if parsed_key else DEFAULT_EDITION
+
+    # JSON의 date 필드에 -evening 접미사가 붙어 있어도 날짜 부분만 쓴다
+    raw_date = str(data.get("date") or "").strip()
+    parsed_date = parse_key(raw_date)
+    briefing_date = (parsed_date[0] if parsed_date else raw_date) or key_day
+
+    # 에디션: JSON의 edition 값이 우선, 없으면 파일 키, 그것도 없으면 morning
+    edition = str(data.get("edition") or "").strip().lower()
+    if edition not in EDITION_LABELS:
+        edition = key_edition
+    edition_label = EDITION_LABELS[edition]
+
     raw_sections = data.get("sections") or []
     by_key = {s.get("key"): s for s in raw_sections}
 
@@ -141,14 +242,14 @@ def build_view(data: dict) -> dict:
     # JSON에 정의된 추가 섹션이 있으면 뒤에 붙인다 (4개 고정이지만 확장 여지 유지)
     extra_no = len(SECTION_DEFAULTS)
     for raw in raw_sections:
-        key = raw.get("key")
-        if not key or key not in by_key:
+        section_key = raw.get("key")
+        if not section_key or section_key not in by_key:
             continue
         extra_no += 1
         definition = {
-            "key": key,
+            "key": section_key,
             "no": raw.get("no", extra_no),
-            "title": raw.get("title", key),
+            "title": raw.get("title", section_key),
             "icon": raw.get("icon", "•"),
             "color": raw.get("color", "#6b7280"),
         }
@@ -159,11 +260,14 @@ def build_view(data: dict) -> dict:
     filled = sum(1 for s in sections if s["count"] > 0)
 
     return {
+        "key": key or briefing_date,
         "date": briefing_date,
         "date_label": _date_label(briefing_date),
         "headline": data.get("headline", ""),
         "coverage": data.get("coverage", ""),
-        "edition": data.get("edition", ""),
+        "edition": edition,
+        "edition_label": edition_label,
+        "edition_schedule": EDITION_SCHEDULES[edition],
         "notes": data.get("notes") or [],
         "generated_at": data.get("generated_at", ""),
         "sections": sections,
@@ -174,12 +278,15 @@ def build_view(data: dict) -> dict:
 
 
 def load_briefing(day: str) -> Optional[dict]:
-    """지정 날짜의 브리핑을 읽어 화면용 구조로 반환한다. 없으면 None."""
+    """지정 키('YYYY-MM-DD' 또는 'YYYY-MM-DD-evening')의 브리핑을 읽어 화면용 구조로 반환한다."""
+    key = (day or "").strip()
+    if key.endswith(".json"):
+        key = key[: -len(".json")]
     directory = briefing_dir()
-    if not directory or not day:
+    if not directory or not key or parse_key(key) is None:
         return None
 
-    path = os.path.join(directory, f"{day}.json")
+    path = os.path.join(directory, f"{key}.json")
     if not os.path.isfile(path):
         return None
 
@@ -194,5 +301,5 @@ def load_briefing(day: str) -> Optional[dict]:
         logger.error(f"브리핑 파일 형식 오류 ({path}): 최상위가 객체가 아닙니다")
         return None
 
-    data.setdefault("date", day)
-    return build_view(data)
+    data.setdefault("date", parse_key(key)[0])
+    return build_view(data, key)

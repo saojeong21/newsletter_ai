@@ -27,7 +27,13 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 import app.supabase_db as supabase_db
-from app.briefing import available_dates as briefing_available_dates, load_briefing
+from app.briefing import (
+    available_dates as briefing_available_dates,
+    date_option as briefing_date_option,
+    load_briefing,
+    resolve_key as briefing_resolve_key,
+    sibling_key as briefing_sibling_key,
+)
 from app.scheduler import is_collecting, run_collection_now, start_scheduler, stop_scheduler
 
 # 템플릿 및 정적 파일 경로
@@ -214,20 +220,19 @@ async def instinct_briefing(
     )
 
 
-@app.get("/briefing", response_class=HTMLResponse, summary="모닝 브리핑 (AI·주식 / 부동산 / 경제방송 / 링크드인)")
+@app.get("/briefing", response_class=HTMLResponse, summary="피클 브리핑 (모닝·이브닝 / AI·주식 / 부동산 / 경제방송 / 링크드인)")
 async def morning_briefing(
     request: Request,
     date: Optional[str] = None,
 ):
-    """저장소의 data/briefings/YYYY-MM-DD.json 을 읽어 모닝 브리핑 페이지를 렌더링한다."""
+    """저장소의 data/briefings/*.json 을 읽어 브리핑 페이지를 렌더링한다.
+
+    date는 'YYYY-MM-DD'(모닝) 또는 'YYYY-MM-DD-evening'(이브닝).
+    날짜만 주어졌을 때 그날 모닝이 없고 이브닝만 있으면 이브닝으로 연결한다.
+    """
     dates = briefing_available_dates()
 
-    selected = None
-    if date:
-        try:
-            selected = datetime.strptime(date, "%Y-%m-%d").date().isoformat()
-        except ValueError:
-            selected = None
+    selected = briefing_resolve_key(date, dates) if date else None
 
     # 요청 날짜에 브리핑이 없으면 가장 최신 브리핑으로 대체
     if selected not in dates:
@@ -237,10 +242,17 @@ async def morning_briefing(
 
     newer_date = None
     older_date = None
+    sibling = None
+    sibling_label = None
     if selected and selected in dates:
         idx = dates.index(selected)
         newer_date = dates[idx - 1] if idx > 0 else None
         older_date = dates[idx + 1] if idx + 1 < len(dates) else None
+
+        # 같은 날짜에 모닝·이브닝이 모두 있으면 서로 오갈 수 있게 한다
+        sibling = briefing_sibling_key(selected, dates)
+        if sibling:
+            sibling_label = "모닝" if briefing and briefing["edition"] == "evening" else "이브닝"
 
     return templates.TemplateResponse(
         "briefing.html",
@@ -249,8 +261,11 @@ async def morning_briefing(
             "briefing": briefing,
             "selected_date": selected or "",
             "available_dates": dates,
+            "date_options": [briefing_date_option(d) for d in dates[:10]],
             "newer_date": newer_date,
             "older_date": older_date,
+            "sibling_date": sibling,
+            "sibling_label": sibling_label,
             # 날짜 선택기 max 값 — Vercel(UTC)에서도 한국 날짜 기준으로 계산한다
             "today": (datetime.utcnow() + timedelta(hours=9)).strftime("%Y-%m-%d"),
         },

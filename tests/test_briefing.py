@@ -64,12 +64,21 @@ def test_health_ok():
 
 # ── /briefing ──
 
+def _expect_page_shows(html, key):
+    """해당 키의 브리핑 화면(히어로 제목)이 렌더링됐는지 확인한다."""
+    view = briefing_mod.load_briefing(key)
+    assert view is not None
+    assert f'{view["date_label"]} 피클’s {view["edition_label"]} 브리핑' in html
+
+
 def test_briefing_default_page_renders():
     res = client.get("/briefing")
     assert res.status_code == 200
     assert "/briefing" in res.text
-    assert BRIEFING_DATE in res.text
-    assert "피클’s 모닝 브리핑" in res.text
+    # 기본값은 가장 최신 브리핑(모닝/이브닝 무관)
+    latest = briefing_mod.latest_date()
+    assert latest
+    _expect_page_shows(res.text, latest)
 
 
 def test_briefing_title_and_nav_use_pickle_brand():
@@ -92,7 +101,9 @@ def test_briefing_explicit_date_renders():
 def test_briefing_unknown_date_falls_back_to_latest():
     res = client.get("/briefing?date=2020-01-01")
     assert res.status_code == 200
-    assert BRIEFING_DATE in res.text
+    latest = briefing_mod.latest_date()
+    assert latest
+    _expect_page_shows(res.text, latest)
 
 
 def test_briefing_invalid_date_does_not_crash():
@@ -446,3 +457,216 @@ def test_agent_queue_uses_created_at_with_5_digit_fraction(monkeypatch, tmp_path
         "created_at": "2026-11-19T20:00:00.08673+00:00",
     })
     assert (tmp_path / "AI Newsletter" / "26.11.20(Fri).md").exists()
+
+
+# ── 이브닝 브리핑 (data/briefings/YYYY-MM-DD-evening.json) ──
+
+EVENING_KEY = "2026-12-02-evening"
+MORNING_KEY = "2026-12-02"
+# 2026-12-02는 수요일
+EVENING_LABEL = "2026년 12월 2일 (수)"
+
+
+def _write_briefing(directory, key, *, date=None, edition=None, with_items=True):
+    """테스트용 브리핑 JSON을 만든다. date/edition을 생략하면 파일 키만으로 판단해야 한다."""
+    data = {"headline": f"{key} 헤드라인", "notes": ["테스트 브리핑"]}
+    if date:
+        data["date"] = date
+    if edition:
+        data["edition"] = edition
+    if with_items:
+        data["sections"] = [
+            {
+                "key": "ai_stock",
+                "items": [
+                    {
+                        "title": f"{key} 주요 기사",
+                        "url": "https://example.com/evening",
+                        "source_name": "한국경제",
+                        "summary": "요약입니다.",
+                        "published_at": "2026-12-02T18:00:00+09:00",
+                    }
+                ],
+            }
+        ]
+    else:
+        data["sections"] = []
+    path = directory / f"{key}.json"
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def evening_dir(tmp_path, monkeypatch):
+    """모닝·이브닝이 섞인 브리핑 디렉터리."""
+    _write_briefing(tmp_path, "2026-11-30")
+    _write_briefing(tmp_path, "2026-12-01")
+    _write_briefing(tmp_path, MORNING_KEY)
+    _write_briefing(tmp_path, EVENING_KEY)
+    monkeypatch.setattr(briefing_mod, "BRIEFING_DIRS", (str(tmp_path),))
+    return tmp_path
+
+
+@pytest.fixture
+def evening_only_dir(tmp_path, monkeypatch):
+    """모닝 없이 이브닝만 있는 날짜."""
+    _write_briefing(tmp_path, "2026-12-01")
+    _write_briefing(tmp_path, EVENING_KEY)
+    monkeypatch.setattr(briefing_mod, "BRIEFING_DIRS", (str(tmp_path),))
+    return tmp_path
+
+
+def test_available_dates_includes_evening(evening_dir):
+    assert briefing_mod.available_dates() == [
+        EVENING_KEY,
+        MORNING_KEY,
+        "2026-12-01",
+        "2026-11-30",
+    ]
+
+
+def test_latest_date_is_evening_same_day(evening_dir):
+    """같은 날짜에서는 이브닝이 모닝보다 최신이다."""
+    assert briefing_mod.latest_date() == EVENING_KEY
+
+
+def test_load_evening_briefing_labels(evening_dir):
+    view = briefing_mod.load_briefing(EVENING_KEY)
+    assert view is not None
+    assert view["key"] == EVENING_KEY
+    assert view["date"] == MORNING_KEY
+    assert view["date_label"] == EVENING_LABEL
+    assert view["edition"] == "evening"
+    assert view["edition_label"] == "이브닝"
+    assert view["edition_schedule"] == "매일 오후 6시"
+    assert view["total"] == 1
+    # 게시 시각은 키의 날짜 부분(YYYY-MM-DD)과 비교해야 한다
+    assert view["sections"][0]["cards"][0]["time_label"] == "18:00"
+
+
+def test_load_morning_briefing_stays_morning(evening_dir):
+    view = briefing_mod.load_briefing(MORNING_KEY)
+    assert view["edition"] == "morning"
+    assert view["edition_label"] == "모닝"
+    assert view["edition_schedule"] == "매일 오전 10시"
+    assert view["date_label"] == EVENING_LABEL
+
+
+def test_evening_edition_from_filename_without_json_field(evening_dir):
+    """JSON에 date/edition 필드가 없어도 파일 키로 날짜·에디션을 판단한다."""
+    view = briefing_mod.load_briefing(EVENING_KEY)
+    assert view["edition"] == "evening"
+    assert view["date"] == MORNING_KEY
+
+
+def test_evening_json_date_suffix_is_normalized(tmp_path, monkeypatch):
+    """JSON date에 -evening이 붙어 있어도 날짜 라벨은 날짜만 쓴다."""
+    _write_briefing(tmp_path, EVENING_KEY, date=EVENING_KEY)
+    monkeypatch.setattr(briefing_mod, "BRIEFING_DIRS", (str(tmp_path),))
+    view = briefing_mod.load_briefing(EVENING_KEY)
+    assert view["date"] == MORNING_KEY
+    assert view["date_label"] == EVENING_LABEL
+
+
+def test_json_edition_field_wins_over_filename(tmp_path, monkeypatch):
+    _write_briefing(tmp_path, "2026-12-03", edition="evening")
+    monkeypatch.setattr(briefing_mod, "BRIEFING_DIRS", (str(tmp_path),))
+    view = briefing_mod.load_briefing("2026-12-03")
+    assert view["edition"] == "evening"
+    assert view["edition_label"] == "이브닝"
+
+
+def test_load_briefing_rejects_bad_keys(evening_dir):
+    assert briefing_mod.load_briefing("not-a-date") is None
+    assert briefing_mod.load_briefing("2026-12-02-evening-extra") is None
+    assert briefing_mod.load_briefing("") is None
+
+
+def test_resolve_key_prefers_morning_then_evening(evening_dir):
+    dates = briefing_mod.available_dates()
+    # 날짜만 주어지면 모닝 우선
+    assert briefing_mod.resolve_key(MORNING_KEY, dates) == MORNING_KEY
+    assert briefing_mod.resolve_key(EVENING_KEY, dates) == EVENING_KEY
+    # 모닝이 없으면 이브닝으로 연결
+    assert briefing_mod.resolve_key(MORNING_KEY, [EVENING_KEY]) == EVENING_KEY
+    # 없는 날짜·잘못된 형식·다른 에디션 누락은 None
+    assert briefing_mod.resolve_key("2020-01-01", dates) is None
+    assert briefing_mod.resolve_key("not-a-date", dates) is None
+    assert briefing_mod.resolve_key(EVENING_KEY, [MORNING_KEY]) is None
+
+
+def test_date_option_label_hides_key_suffix(evening_dir):
+    assert briefing_mod.date_option(EVENING_KEY)["label"] == "2026-12-02 이브닝"
+    assert briefing_mod.date_option(EVENING_KEY)["key"] == EVENING_KEY
+    assert briefing_mod.date_option(MORNING_KEY)["label"] == "2026-12-02 모닝"
+
+
+def test_briefing_route_renders_evening(evening_dir):
+    html = client.get(f"/briefing?date={EVENING_KEY}").text
+    assert f"<title>{EVENING_LABEL} 피클’s 이브닝 브리핑 — AI 뉴스레터</title>" in html
+    assert f"{EVENING_LABEL} 피클’s 이브닝 브리핑" in html
+    assert "피클’s 이브닝 브리핑 · 매일 오후 6시" in html
+    assert f"{EVENING_KEY} 주요 기사" in html
+
+
+def test_briefing_route_evening_chips_and_active_state(evening_dir):
+    html = client.get(f"/briefing?date={EVENING_KEY}").text
+    # 칩 라벨은 보기 좋게, href는 정확한 키
+    assert ">2026-12-02 이브닝</a>" in html
+    assert ">2026-12-02 모닝</a>" in html
+    assert f'href="/briefing?date={EVENING_KEY}"' in html
+    assert f'href="/briefing?date={MORNING_KEY}"' in html
+    # 현재 보고 있는 이브닝 칩만 active
+    active = html.split('class="date-chip active"')
+    assert len(active) == 2
+    assert f'aria-current="page"' in html
+
+
+def test_briefing_route_shows_morning_badge_for_morning(evening_dir):
+    html = client.get(f"/briefing?date={MORNING_KEY}").text
+    assert "피클’s 모닝 브리핑 · 매일 오전 10시" in html
+    assert f"{EVENING_LABEL} 피클’s 모닝 브리핑" in html
+
+
+def test_date_picker_value_is_plain_date(evening_dir):
+    """<input type="date">는 -evening을 받지 못하므로 날짜만 넣는다."""
+    html = client.get(f"/briefing?date={EVENING_KEY}").text
+    assert f'value="{MORNING_KEY}"' in html
+    assert f'value="{EVENING_KEY}"' not in html
+
+
+def test_briefing_route_sibling_toggle(evening_dir):
+    html = client.get(f"/briefing?date={EVENING_KEY}").text
+    assert f'href="/briefing?date={MORNING_KEY}" class="btn btn-ghost btn-sm">모닝 브리핑 보기' in html
+    html = client.get(f"/briefing?date={MORNING_KEY}").text
+    assert f'href="/briefing?date={EVENING_KEY}" class="btn btn-ghost btn-sm">이브닝 브리핑 보기' in html
+
+
+def test_briefing_route_date_only_resolves_to_evening_when_no_morning(evening_only_dir):
+    html = client.get(f"/briefing?date={MORNING_KEY}").text
+    assert f"{EVENING_LABEL} 피클’s 이브닝 브리핑" in html
+
+
+def test_briefing_route_default_is_evening_latest(evening_only_dir):
+    html = client.get("/briefing").text
+    assert f"{EVENING_LABEL} 피클’s 이브닝 브리핑" in html
+
+
+def test_briefing_route_unknown_evening_falls_back_to_latest(evening_dir):
+    html = client.get("/briefing?date=2026-12-09-evening").text
+    assert f"{EVENING_LABEL} 피클’s 이브닝 브리핑" in html
+
+
+def test_briefing_route_invalid_evening_key_does_not_crash(evening_dir):
+    res = client.get("/briefing?date=2026-12-02-Evening")
+    assert res.status_code == 200
+    res = client.get("/briefing?date=evening")
+    assert res.status_code == 200
+
+
+def test_briefing_empty_evening_shows_key_in_hint(tmp_path, monkeypatch):
+    _write_briefing(tmp_path, EVENING_KEY, with_items=False)
+    monkeypatch.setattr(briefing_mod, "BRIEFING_DIRS", (str(tmp_path),))
+    html = client.get(f"/briefing?date={EVENING_KEY}").text
+    assert "브리핑이 비어 있습니다" in html
+    assert f"data/briefings/{EVENING_KEY}.json" in html
