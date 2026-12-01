@@ -30,7 +30,7 @@ Newsletter/
 ├── vercel.json           ← Vercel 빌드/라우팅/Cron 설정
 ├── app/
 │   ├── main.py           ← FastAPI 라우터 (/api/cron/collect 등, /briefing)
-│   ├── briefing.py       ← 모닝 브리핑 JSON 로더 (data/briefings/*.json)
+│   ├── briefing.py       ← 브리핑 JSON 로더 (data/briefings/*.json, 모닝·이브닝)
 │   ├── models.py         ← SQLAlchemy 모델 (Article)
 │   ├── database.py       ← SQLite 연결 (로컬 fallback용, 실서버는 Supabase)
 │   ├── supabase_db.py    ← Supabase httpx 직접 호출 (supabase-py 대신)
@@ -39,7 +39,7 @@ Newsletter/
 │   ├── sources.py        ← RSS 소스 목록 + AI 키워드 (활성 10개 / 비활성 5개)
 │   ├── templates/        ← base.html, index.html, news.html, briefing.html
 │   └── static/           ← style.css, favicon.svg
-├── data/briefings/       ← 모닝 브리핑 날짜별 JSON (YYYY-MM-DD.json)
+├── data/briefings/       ← 브리핑 날짜별 JSON (모닝 `YYYY-MM-DD.json` / 이브닝 `YYYY-MM-DD-evening.json`)
 ├── tests/                ← pytest 회귀 테스트 (briefing 페이지 등)
 ├── public/static/        ← Vercel CDN 서빙용 정적 파일 (style.css, favicon.svg)
 ├── .github/workflows/
@@ -99,6 +99,14 @@ Newsletter/
   - `_parse_dt`·에이전트 `created_at` 파싱 — Python 3.9 `fromisoformat`이 Supabase의 소수점 5자리 시각을 못 읽어 None이 되던 버그 수정 (Instinct 페이지 500 원인)
   - 테스트 38개 (폴더 라우팅, 최신 항목 맨 위 삽입, 인증서 폴백, Instinct 날짜 필터, 타임스탬프 파싱 추가)
   - 실행: `.venv-test/bin/python -m pytest tests -q` (Supabase stub, 네트워크 불필요)
+- **23차 (12-01)**: 이브닝 브리핑 지원 — `/briefing`이 모닝·이브닝 두 에디션을 함께 보여줌
+  - `app/briefing.py`: `data/briefings/YYYY-MM-DD.json`(모닝)과 `YYYY-MM-DD-evening.json`(이브닝)을 모두 인식. 같은 날짜면 이브닝을 더 최신으로 정렬
+  - 날짜 라벨·게시 시각은 키의 날짜 부분(`YYYY-MM-DD`) 기준 → `2026-12-02-evening`도 `2026년 12월 2일 (수)`·`18:00`으로 표시
+  - 에디션 판단: JSON `edition` 필드 → 파일 키 → `morning` 순. `build_view()`가 `edition`·`edition_label`·`edition_schedule`을 템플릿에 전달
+  - `/briefing?date=`가 `YYYY-MM-DD-evening` 허용. 날짜만 주어지면 그날 모닝 우선, 모닝이 없으면 이브닝으로 연결(`resolve_key`)
+  - `briefing.html`: 이브닝이면 배지·제목이 `피클’s 이브닝 브리핑 · 매일 오후 6시`, 날짜 칩은 `2026-12-02 이브닝` / `2026-12-02 모닝`(href는 실제 키). 같은 날짜에 두 에디션이 있으면 `모닝/이브닝 브리핑 보기 →` 전환 버튼
+  - 이브닝 브리핑 생성은 스케줄 액션 `🌆 AI 주식 및 국내 부동산 이브닝 브리핑`(매일 17:50 수집·커밋)이 담당. 상단 내비 `피클’s 모닝 브리핑` 문구는 그대로
+  - 테스트 58개 (이브닝 정렬·로딩·렌더링·키 해석 추가). 최신 브리핑이 쌓이며 깨져 있던 기본 페이지 테스트 2건은 '최신 브리핑 기준'으로 보정
 
 ---
 
@@ -113,7 +121,7 @@ Newsletter/
 | AI 요약 | 뉴스레터 파이프라인에서 제거 (17차~), Obsidian 스크랩 시에만 실행 |
 | Obsidian 스크랩 | Supabase 큐 경유 (18차~) — 기기 간 동기화, MacBook 잠자기 중 큐 보관 후 처리 |
 | 스크랩 상태 동기화 | `ainewsletter_items.is_scrapped` — 웹/아이폰/아이패드 실시간 동기화 |
-| 피클 브리핑 | `/briefing` — `data/briefings/*.json` 기반 4섹션 + 추가 섹션(jobs) |
+| 피클 브리핑 | `/briefing` — `data/briefings/*.json` 기반 4섹션 + 추가 섹션(jobs), 모닝(`YYYY-MM-DD`)·이브닝(`YYYY-MM-DD-evening`) |
 | Instinct 브리핑 | `/instinct-briefing` — Supabase 기반 5카테고리, 날짜별 |
 | Obsidian 저장 | `01-Daily/` 아래 3개 폴더로 소스별 분리 |
 
