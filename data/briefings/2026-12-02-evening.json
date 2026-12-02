@@ -473,7 +473,7 @@
    "title": "링크드인 AI 채용 공고 (Business · Director+)",
    "icon": "🧭",
    "color": "#8b5cf6",
-   "lead": "이번 이브닝은 한국 베이스 신규 2건과 오전 확인한 서울 핵심 12건을 합쳐 14건입니다. 신규는 Databricks의 APJ 제조·자동차 산업 GTM 리더(서울 베이스, 62명 지원)와 Wiz의 한국 세일즈 Regional Director(200명 이상 지원)입니다. Databricks는 LinkedIn 직급 표기가 Mid-Senior level이지만 JD가 요구하는 것은 'senior executive'급 산업 GTM 리더이고, Wiz는 AI 네이티브 기업은 아니고 'AI 시대 보안' 포지셔닝입니다. Wipro는 공고 본문에 AI 사업·요건 내용이 없어 제외했습니다. LinkedIn API 429 제한으로 기존 12건은 18:00 재확인을 생략해 지원자 수·게시 표기가 10:00 값이며(당시 마감·종료 0건), 그중 경쟁이 가장 낮은 구간은 여전히 '25명 이내'인 OpenAI Strategics·ServiceNow·Harper 2건입니다.",
+   "lead": "이번 이브닝은 한국 베이스 신규 2건과 오전 확인한 서울 핵심 12건을 합쳐 14건입니다. 신규는 Databricks의 APJ 제조·자동차 산업 GTM 리더(서울 베이스, 62명 지원)와 Wiz의 한국 세일즈 Regional Director(200명 이상 지원)입니다. Databricks는 LinkedIn 직급 표기가 Mid-Senior level이지만 JD가 요구하는 것은 'senior executive'급 산업 GTM 리더이고, Wiz는 AI 네이티브 기업은 아니고 'AI 시대 보안' 포지셔닝입니다. Wipro는 공고 본문에 AI 사업·요건 내용이 없어 제외했습니다. LinkedIn API 429 제한으로 기존 12건은 18:00 재확인을 생략해 지원자 수·게시 표기가 10:00 값이며(당시 마감·종료 0건), 이 중 7건이 아직 '25명 이내'입니다(Estun·Harper 2건·Ruijie·Supermicro·OpenAI Strategics·ServiceNow).",
    "items": [
     {
      "title": "APJ Manufacturing & Automotive Industry GTM Leader — Databricks",
