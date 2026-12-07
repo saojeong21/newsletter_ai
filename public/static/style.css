@@ -1714,3 +1714,121 @@ img {
         position: static;
     }
 }
+
+/* ─────────────────────────────────────────────
+   Instinct 브리핑: 오늘의 요약 hero + 에디션 구분 + 카테고리 요약 카드
+───────────────────────────────────────────── */
+
+.daily-summary-heroes {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    margin: 1.5rem 0 1.75rem;
+}
+
+.daily-summary-hero {
+    background: linear-gradient(135deg, rgba(99,102,241,0.10), rgba(139,92,246,0.06));
+    border: 1px solid rgba(99,102,241,0.35);
+    border-radius: var(--radius-lg, 16px);
+    padding: 1.25rem 1.5rem;
+}
+
+.daily-summary-hero-header {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-bottom: 0.6rem;
+}
+
+.daily-summary-hero-icon {
+    font-size: 1.25rem;
+}
+
+.daily-summary-hero-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    margin: 0;
+    color: var(--text-primary, #1e1b4b);
+}
+
+.daily-summary-edition-tag {
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.15rem 0.6rem;
+    border-radius: 999px;
+    background: #6366f1;
+    color: #fff;
+}
+
+.daily-summary-hero-body .summary-text {
+    font-size: 0.98rem;
+    line-height: 1.75;
+    margin: 0;
+    color: var(--text-primary, #1e293b);
+}
+
+.edition-block {
+    margin-top: 2rem;
+}
+
+.edition-header {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    padding-bottom: 0.6rem;
+    margin-bottom: 1rem;
+    border-bottom: 2px solid var(--border-color, #e2e8f0);
+}
+
+.edition-icon {
+    font-size: 1.3rem;
+}
+
+.edition-title {
+    font-size: 1.3rem;
+    font-weight: 700;
+    margin: 0;
+    color: var(--text-primary, #0f172a);
+}
+
+.edition-meta {
+    font-size: 0.85rem;
+    color: var(--text-secondary, #64748b);
+}
+
+.section-summary-card {
+    background: linear-gradient(135deg, rgba(99,102,241,0.06), rgba(14,165,233,0.04));
+    border: 1px solid rgba(99,102,241,0.25);
+    border-left: 4px solid var(--section-color, #6366f1);
+    border-radius: var(--radius-md, 12px);
+    padding: 1rem 1.25rem;
+    margin-bottom: 1rem;
+}
+
+.section-summary-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.4rem;
+}
+
+.section-summary-card-badge {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    background: var(--section-color, #6366f1);
+    color: #fff;
+}
+
+.section-summary-card .summary-text {
+    font-size: 0.95rem;
+    line-height: 1.7;
+    margin: 0;
+}
+
+@media (max-width: 640px) {
+    .daily-summary-hero { padding: 1rem; }
+    .edition-title { font-size: 1.15rem; }
+}

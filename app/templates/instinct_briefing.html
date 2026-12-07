@@ -67,7 +67,26 @@
 </nav>
 {% endif %}
 
-{% if sections %}
+{% if summary_heroes %}
+
+<!-- ── 오늘의 요약 (에디션별, 필터와 무관하게 항상 최상단 고정) ── -->
+<div class="daily-summary-heroes" aria-label="오늘의 요약">
+    {% for hero in summary_heroes %}
+    <section class="daily-summary-hero" aria-labelledby="dailySummary-{{ hero.edition }}">
+        <header class="daily-summary-hero-header">
+            <span class="daily-summary-hero-icon" aria-hidden="true">{{ hero.icon }}</span>
+            <h2 class="daily-summary-hero-title" id="dailySummary-{{ hero.edition }}">오늘의 요약</h2>
+            <span class="daily-summary-edition-tag">{{ hero.label }}</span>
+        </header>
+        <div class="daily-summary-hero-body">
+            <p class="summary-text">{{ hero.card.summary_ko | replace('\n', '<br>') | safe }}</p>
+        </div>
+    </section>
+    {% endfor %}
+</div>
+{% endif %}
+
+{% if editions %}
 
 <!-- ── 섹션 필터 + 검색 ── -->
 <div class="search-filter-bar" role="group" aria-label="브리핑 섹션 필터 및 검색">
@@ -83,34 +102,57 @@
     <div class="filter-sep" aria-hidden="true"></div>
     <div class="filter-pills" role="group" aria-label="섹션 필터">
         <button class="filter-pill active" data-section-filter="all" aria-pressed="true">전체</button>
-        {% for section in sections %}
-        <button class="filter-pill" data-section-filter="{{ section.key }}" aria-pressed="false">
-            {{ section.no }}. {{ section.title }} <span class="filter-count">{{ section.count }}</span>
+        {% for pill in pills %}
+        <button class="filter-pill" data-section-filter="{{ pill.key }}" aria-pressed="false">
+            {{ pill.no }}. {{ pill.title }} <span class="filter-count">{{ pill.count }}</span>
         </button>
         {% endfor %}
     </div>
 </div>
 
-<!-- ── 섹션별 카드 ── -->
-{% for section in sections %}
-<section
-    class="briefing-section"
-    data-section="{{ section.key }}"
-    style="--section-color: {{ section.color }}"
-    aria-labelledby="section-{{ section.key }}-{{ section.no }}"
->
-    <header class="briefing-section-header">
-        <span class="briefing-section-no" aria-hidden="true">{{ section.no }}</span>
-        <div class="briefing-section-titles">
-            <h2 class="briefing-section-title" id="section-{{ section.key }}-{{ section.no }}">
-                <span aria-hidden="true">{{ section.icon }}</span> {{ section.title }}
-            </h2>
-        </div>
-        <span class="briefing-section-count">{{ section.count }}건</span>
+<!-- ── 에디션별 섹션 카드 ── -->
+{% for edition in editions %}
+<div class="edition-block" data-edition="{{ edition.key }}">
+    <header class="edition-header">
+        <span class="edition-icon" aria-hidden="true">{{ edition.icon }}</span>
+        <h2 class="edition-title">{{ edition.label }}</h2>
+        <span class="edition-meta">{{ edition.time }} 적재 · {{ edition.count }}건</span>
     </header>
 
-    <div class="news-grid" aria-label="{{ section.title }} 카드">
-        {% for article in section.cards %}
+    {% for section in edition.sections %}
+    <section
+        class="briefing-section"
+        data-section="{{ section.key }}"
+        style="--section-color: {{ section.color }}"
+        aria-labelledby="section-{{ edition.key }}-{{ section.key }}"
+    >
+        <header class="briefing-section-header">
+            <span class="briefing-section-no" aria-hidden="true">{{ section.no }}</span>
+            <div class="briefing-section-titles">
+                <h2 class="briefing-section-title" id="section-{{ edition.key }}-{{ section.key }}">
+                    <span aria-hidden="true">{{ section.icon }}</span> {{ section.title }}
+                </h2>
+            </div>
+            <span class="briefing-section-count">{{ section.count }}건</span>
+        </header>
+
+        {% if section.summary %}
+        <!-- 카테고리 요약: 섹션 맨 위 전체 너비 고정 -->
+        <article class="section-summary-card" aria-label="{{ section.title }} 요약">
+            <div class="section-summary-card-header">
+                <span class="section-summary-card-badge">카테고리 요약</span>
+                <time class="card-time" datetime="{{ (section.summary.published_at or section.summary.collected_at).strftime('%Y-%m-%dT%H:%M:%S') }}">
+                    {{ (section.summary.published_at or section.summary.collected_at).strftime('%m/%d %H:%M') }}
+                </time>
+            </div>
+            <div class="card-summary">
+                <p class="summary-text">{{ section.summary.summary_ko | replace('\n', '<br>') | safe }}</p>
+            </div>
+        </article>
+        {% endif %}
+
+        <div class="news-grid" aria-label="{{ section.title }} 카드">
+            {% for article in section.cards %}
         <article
             class="news-card briefing-card"
             data-section="{{ section.key }}"
@@ -175,9 +217,11 @@
                 </div>
             </div>
         </article>
-        {% endfor %}
-    </div>
-</section>
+            {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+</div>
 {% endfor %}
 
 <!-- 검색 결과 없음 -->
@@ -228,8 +272,18 @@
                     card.style.display = show ? '' : 'none';
                     if (show) secHasVisibleCard = true;
                 });
+                // 카테고리 요약 카드는 검색·필터와 무관하게 섹션이 보일 때 항상 노출
+                var summaryCard = sec.querySelector('.section-summary-card');
+                if (summaryCard) summaryCard.style.display = sectionMatch ? '' : 'none';
                 sec.style.display = (sectionMatch && secHasVisibleCard) ? '' : 'none';
                 if (sectionMatch && secHasVisibleCard) anyVisible = true;
+            });
+            // 에디션 블록은 안에 보이는 섹션이 없으면 헤더째 숨김
+            document.querySelectorAll('.edition-block').forEach(function(block) {
+                var visible = Array.from(block.querySelectorAll('.briefing-section')).some(function(s) {
+                    return s.style.display !== 'none';
+                });
+                block.style.display = visible ? '' : 'none';
             });
             if (noResults) noResults.style.display = anyVisible ? 'none' : '';
         }
