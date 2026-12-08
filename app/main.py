@@ -546,9 +546,7 @@ async def add_briefing(request: Request):
         url = (raw.get("url") or "").strip()
         summary = (raw.get("summary") or "").strip()
         fulltext = (raw.get("fulltext") or "").strip() or None
-        category = (raw.get("category") or "").strip() or None
-        if category and category not in supabase_db.BRIEFING_CATEGORY_TITLES:
-            category = None  # 정의되지 않은 카테고리는 미분류(기타)로 저장
+        category = (raw.get("category") or "").strip() or None  # 보낸 값을 그대로 저장 (미정의 값도 유지)
         if not title or not (url.startswith("http://") or url.startswith("https://")):
             skipped.append(url or title or "(제목 없음)")
             continue
@@ -579,7 +577,7 @@ async def backfill_briefing_category(request: Request):
 
     body: {
         "updates": [
-            {"url": str, "category": str},   # category는 허용 목록 중 하나, null이면 미분류
+            {"url": str, "category": str},   # 보낸 값을 그대로 저장, null이면 미분류
             ...
         ]
     }
@@ -598,9 +596,6 @@ async def backfill_briefing_category(request: Request):
         url = (raw.get("url") or "").strip()
         category = raw.get("category")
         category = (category or "").strip() or None if isinstance(category, str) or category is None else None
-        if category and category not in supabase_db.BRIEFING_CATEGORY_TITLES:
-            skipped.append(url)
-            continue
         if not url:
             skipped.append("(url 없음)")
             continue
