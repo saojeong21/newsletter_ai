@@ -187,21 +187,30 @@ async def instinct_briefing(
     #                   #evening-YYYY-MM-DD(-<slug>) → 저녁 (동일)
     #   제목 "(M/D 아침|저녁)" 꼬리표 → 요약 카드의 보조 판별
     #   일반 카드(실제 기사 URL)는 적재 시각(KST) 14시 기준으로 아침/저녁 추정
+    # 프래그먼트 슬러그 → 카테고리 (요약 카드의 category 필드가 비어 있어도 섹션에 연결되도록)
+    SLUG_TO_CATEGORY = {
+        "feed": "LinkedIn AI 피드",
+        "ai": "AI 뉴스·주식",
+        "realestate": "국내 부동산",
+        "sampro": "삼프로TV",
+        "jobs": "채용 공고",
+    }
+
     def _classify(a):
         frag = a.url.split("#", 1)[1] if a.url and "#" in a.url else ""
-        m = re.match(r"^(daily|evening)-\d{4}-\d{2}-\d{2}(-.+)?$", frag)
+        m = re.match(r"^(daily|evening)-\d{4}-\d{2}-\d{2}(?:-(.+))?$", frag)
         if m:
             edition = "evening" if m.group(1) == "evening" else "morning"
             kind = "section_summary" if m.group(2) else "daily_summary"
-            return kind, edition
+            return kind, edition, m.group(2)
         title = (a.title or "").strip()
         tm = re.search(r"\(\d{1,2}/\d{1,2}\s*(아침|저녁)\)\s*$", title)
         if tm and "요약" in title:
             kind = "daily_summary" if title.startswith("오늘의 요약") else "section_summary"
-            return kind, ("evening" if tm.group(1) == "저녁" else "morning")
+            return kind, ("evening" if tm.group(1) == "저녁" else "morning"), None
         ref = a.collected_at or a.published_at
         kst_hour = (ref.hour + 9) % 24 if ref else 10
-        return "item", ("morning" if kst_hour < 14 else "evening")
+        return "item", ("morning" if kst_hour < 14 else "evening"), None
 
     EDITION_META = [
         ("evening", {"icon": "🌆", "label": "저녁 에디션", "time": "18:00"}),
@@ -211,11 +220,15 @@ async def instinct_briefing(
     daily_summaries = {}  # edition -> card (articles는 최신순이라 첫 번째가 최신)
     buckets = {key: {} for key, _ in EDITION_META}  # edition -> category_title -> {"summary": card|None, "items": []}
     for a in articles:
-        kind, edition = _classify(a)
+        kind, edition, slug = _classify(a)
         if kind == "daily_summary":
             daily_summaries.setdefault(edition, a)
             continue
-        cat_title = a.category or "기타"
+        # 카테고리 요약은 URL 슬러그가 정확한 분류 근거 (category 필드 누락 시에도 동작)
+        if kind == "section_summary" and slug:
+            cat_title = SLUG_TO_CATEGORY.get(slug, a.category or "기타")
+        else:
+            cat_title = a.category or "기타"
         bucket = buckets[edition].setdefault(cat_title, {"summary": None, "items": []})
         if kind == "section_summary":
             if bucket["summary"] is None:
