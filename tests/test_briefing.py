@@ -5,6 +5,7 @@
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -670,3 +671,89 @@ def test_briefing_empty_evening_shows_key_in_hint(tmp_path, monkeypatch):
     html = client.get(f"/briefing?date={EVENING_KEY}").text
     assert "브리핑이 비어 있습니다" in html
     assert f"data/briefings/{EVENING_KEY}.json" in html
+
+
+# ── 요약 → 출처·문맥별 bullet 렌더링 (as_bullets 필터) ──
+
+def test_as_bullets_splits_prose_by_sentence():
+    """마커 없는 산문은 문장 단위로 나누되 소수점·수치는 건드리지 않는다."""
+    from app.main import as_bullets
+
+    text = (
+        "코스피는 5,113.64로 개장했습니다. 09:16에는 5,209.96까지 낙폭을 줄였습니다. "
+        "코스닥은 2.34% 내린 690.70이었습니다."
+    )
+    items = as_bullets(text)
+    assert items == [
+        "코스피는 5,113.64로 개장했습니다.",
+        "09:16에는 5,209.96까지 낙폭을 줄였습니다.",
+        "코스닥은 2.34% 내린 690.70이었습니다.",
+    ]
+
+
+def test_as_bullets_splits_bullet_markers_and_drops_them():
+    """'•' 마커가 있으면 그 기준으로 나누고 마커는 결과에서 뺀다(중복 방지)."""
+    from app.main import as_bullets
+
+    text = "• [조선일보] 첫 문장입니다. 둘째 문장입니다.\n• [연합뉴스] 다른 출처 문장입니다."
+    items = as_bullets(text)
+    assert items == [
+        "[조선일보] 첫 문장입니다. 둘째 문장입니다.",
+        "[연합뉴스] 다른 출처 문장입니다.",
+    ]
+    assert all(not item.startswith("•") for item in items)
+
+
+def test_as_bullets_merges_short_fragment():
+    """15자 미만 조각은 앞 항목에 붙여 한 줄짜리 어색한 bullet을 만들지 않는다."""
+    from app.main import as_bullets
+
+    items = as_bullets("첫 문장은 충분히 깁니다. 짧음.")
+    assert items == ["첫 문장은 충분히 깁니다. 짧음."]
+
+
+def test_briefing_lead_renders_as_bullets():
+    """/briefing 섹션 lead가 <ul class="briefing-section-lead summary-bullets"> 목록으로 그려진다."""
+    data = json.loads((ROOT / "data" / "briefings" / "2026-12-08.json").read_text(encoding="utf-8"))
+    expected = {
+        s["key"]: len([b for b in s["lead"].split("•") if b.strip()])
+        for s in data["sections"] if s.get("lead")
+    }
+    assert expected and all(n >= 5 for n in expected.values())
+
+    html = client.get("/briefing?date=2026-12-08").text
+    assert 'class="briefing-section-lead summary-bullets"' in html
+    assert '<p class="briefing-section-lead">' not in html
+    assert len(re.findall(r"<li>", html)) >= sum(expected.values())
+    # 마커 문자는 마크업이 그리므로 본문에 남기지 않는다
+    assert "<li>•" not in html
+
+
+def test_instinct_summary_renders_as_bullets(monkeypatch):
+    """DB 산문 요약(오늘의 요약·카테고리 요약)도 같은 필터로 bullet 목록이 된다."""
+    from datetime import datetime as _dt
+
+    prose = (
+        "코스피는 2% 올라 5,300선을 회복했습니다. 외국인은 1조원을 순매도했습니다. "
+        "코스닥은 3% 올라 729.53으로 마감했습니다."
+    )
+    rows = [
+        supabase_db.ArticleRow(
+            id=1, title="오늘의 요약 (12/8 아침)", url="https://e.com/#daily-2026-12-08",
+            source_name=supabase_db.BRIEFING_SOURCE_NAME, category="AI 뉴스·주식",
+            published_at=_dt(2026, 12, 8, 0, 30), collected_at=_dt(2026, 12, 8, 0, 30), summary_ko=prose,
+        ),
+        supabase_db.ArticleRow(
+            id=2, title="1. AI·주식 요약 (12/8 아침)", url="https://e.com/#daily-2026-12-08-ai",
+            source_name=supabase_db.BRIEFING_SOURCE_NAME, category="AI 뉴스·주식",
+            published_at=_dt(2026, 12, 8, 0, 31), collected_at=_dt(2026, 12, 8, 0, 31), summary_ko=prose,
+        ),
+    ]
+    monkeypatch.setattr(supabase_db, "get_briefing_dates", lambda limit=5000: ["2026-12-08"])
+    monkeypatch.setattr(supabase_db, "get_briefing_items_for_day", lambda day, limit=500: rows)
+
+    html = client.get("/instinct-briefing?date=2026-12-08").text
+    assert 'class="summary-text summary-bullets"' in html
+    # 오늘의 요약(hero) 3문장 + 카테고리 요약 3문장
+    assert len(re.findall(r"<li>", html)) >= 6
+    assert "코스피는 2% 올라 5,300선을 회복했습니다.</li>" in html

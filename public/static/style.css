@@ -633,6 +633,32 @@ img {
     line-height: 1.75;
 }
 
+/* 요약 bullet 리스트 — 요약을 출처·문맥별 한 줄씩 보여준다 */
+.summary-bullets {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.summary-bullets > li {
+    position: relative;
+    padding-left: 0.85rem;
+    line-height: 1.7;
+    word-break: keep-all;
+}
+
+.summary-bullets > li::before {
+    content: "•";
+    position: absolute;
+    left: 0;
+    top: 0;
+    color: var(--accent, #6366f1);
+    font-weight: 700;
+}
+
 .description-fallback {
     color: var(--text-muted);
 }
@@ -1594,6 +1620,16 @@ img {
     word-break: keep-all;
 }
 
+/* 섹션 lead를 bullet로 그릴 때 — 섹션 색을 그대로 쓴다 */
+.briefing-section-lead.summary-bullets {
+    margin-top: 0.5rem;
+    gap: 0.3rem;
+}
+
+.briefing-section-lead.summary-bullets > li::before {
+    color: var(--section-color, var(--accent, #6366f1));
+}
+
 .briefing-section-count {
     flex-shrink: 0;
     font-size: var(--font-size-xs);
@@ -1831,4 +1867,6 @@ img {
 @media (max-width: 640px) {
     .daily-summary-hero { padding: 1rem; }
     .edition-title { font-size: 1.15rem; }
+    .summary-bullets { gap: 0.35rem; }
+    .summary-bullets > li { padding-left: 0.75rem; line-height: 1.65; }
 }

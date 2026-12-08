@@ -136,7 +136,9 @@
                 <span aria-hidden="true">{{ section.icon }}</span> {{ section.title }}
             </h2>
             {% if section.lead %}
-            <p class="briefing-section-lead">{{ section.lead }}</p>
+            <ul class="briefing-section-lead summary-bullets">
+                {% for line in section.lead | as_bullets %}<li>{{ line }}</li>{% endfor %}
+            </ul>
             {% endif %}
         </div>
         <span class="briefing-section-count">{{ section.count }}건</span>

@@ -88,6 +88,65 @@ templates = Jinja2Templates(directory=TEMPLATES_DIR)
 
 
 # ─────────────────────────────────────────────
+# 요약 텍스트 → bullet 리스트 (Jinja 필터: as_bullets)
+# ─────────────────────────────────────────────
+# 요약은 지금까지 한 덩어리 산문(또는 '•' 줄)이라 카드에서 문단 하나로 보였다.
+# 이 필터는 글자를 고치지 않고 줄 경계만 찾아 리스트 항목으로 나눈다(순수 서식 변환).
+#   1) '•' 같은 불릿 마커가 있으면 그 마커에서 나눈다(마커·앞뒤 공백 제거)
+#   2) 마커 없이 줄바꿈만 있으면 줄 단위로 나눈다
+#   3) 둘 다 없는 산문이면 문장 종결(. ! ? 。 ？！) 뒤에서 나눈다
+# 너무 짧은 조각(15자 미만)은 앞 항목에 붙여 한 줄짜리 어색한 bullet을 만들지 않는다.
+_BULLET_LINE = re.compile(r"(?m)^[ \t]*(?:[•●▪◦]\s*|[-*–—]\s+|\d{1,3}[.)]\s+)")
+_BULLET_INLINE = re.compile(r"\s+[•●▪◦]\s*")
+_SENTENCE_END = re.compile(r"(?<=[.!?。？！])\s+")
+_MIN_BULLET_LEN = 15
+
+
+def as_bullets(text, min_len: int = _MIN_BULLET_LEN):
+    """요약 텍스트를 bullet 항목 리스트로 나눈다. 내용은 바꾸지 않는다."""
+    if not text:
+        return []
+    raw = str(text).replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not raw:
+        return []
+
+    if _BULLET_LINE.search(raw) or _BULLET_INLINE.search(raw) or "•" in raw:
+        # 마커 기준 분리 (사용자가 이미 나눠 둔 구조를 존중하고 짧은 조각도 합치지 않는다)
+        pieces = []
+        for part in _BULLET_LINE.split(raw):
+            pieces.extend(_BULLET_INLINE.split(part))
+        items = [p.strip() for p in pieces if p and p.strip()]
+    elif "\n" in raw:
+        items = [p.strip() for p in raw.split("\n") if p.strip()]
+    else:
+        # 마커도 줄바꿈도 없는 산문 → 문장 단위 분리 후 짧은 조각 병합
+        items = []
+        pending = ""
+        for part in _SENTENCE_END.split(raw):
+            piece = part.strip()
+            if not piece:
+                continue
+            piece = (pending + " " + piece).strip() if pending else piece
+            pending = ""
+            if items and len(piece) < min_len:
+                items[-1] = f"{items[-1]} {piece}"
+            elif len(piece) < min_len:
+                pending = piece  # 첫 조각이 짧으면 다음 조각과 붙인다
+            else:
+                items.append(piece)
+        if pending:
+            if items:
+                items[-1] = f"{items[-1]} {pending}"
+            else:
+                items.append(pending)
+
+    return items
+
+
+templates.env.filters["as_bullets"] = as_bullets
+
+
+# ─────────────────────────────────────────────
 # 유틸리티 함수
 # ─────────────────────────────────────────────
 
