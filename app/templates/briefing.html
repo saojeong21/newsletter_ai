@@ -28,7 +28,9 @@
     <h1 class="hero-title" id="briefingTitle">{{ briefing.date_label }} 피클’s {{ briefing.edition_label }} 브리핑</h1>
 
     {% if briefing.headline %}
-    <p class="briefing-headline">{{ briefing.headline }}</p>
+    <ul class="briefing-headline summary-bullets">
+        {% for line in briefing.headline | as_bullets %}<li>{{ line }}</li>{% endfor %}
+    </ul>
     {% endif %}
 
     <div class="hero-stats" aria-label="브리핑 통계">

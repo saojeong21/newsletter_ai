@@ -1538,6 +1538,23 @@ img {
     word-break: keep-all;
 }
 
+/* 전체 요약(headline)을 출처·문맥별 bullet로 그릴 때 — 히어로는 가운데 정렬이지만 목록은 왼쪽 정렬 */
+.briefing-headline.summary-bullets {
+    text-align: left;
+    gap: 0.55rem;
+    line-height: 1.75;
+}
+
+.briefing-headline.summary-bullets > li {
+    padding-left: 1.05rem;
+    line-height: 1.75;
+    text-align: left;
+}
+
+.briefing-headline.summary-bullets > li::before {
+    left: 0.1rem;
+}
+
 .briefing-coverage {
     margin-top: 1rem;
     font-size: var(--font-size-xs);
@@ -1869,4 +1886,11 @@ img {
     .edition-title { font-size: 1.15rem; }
     .summary-bullets { gap: 0.35rem; }
     .summary-bullets > li { padding-left: 0.75rem; line-height: 1.65; }
+    .briefing-headline.summary-bullets {
+        max-width: 100%;
+        gap: 0.45rem;
+        font-size: var(--font-size-sm);
+        line-height: 1.7;
+    }
+    .briefing-headline.summary-bullets > li { padding-left: 0.95rem; line-height: 1.7; }
 }

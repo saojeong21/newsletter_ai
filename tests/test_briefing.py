@@ -729,6 +729,34 @@ def test_briefing_lead_renders_as_bullets():
     assert "<li>•" not in html
 
 
+def test_briefing_headline_renders_as_bullets():
+    """/briefing 맨 위 '전체 요약'(headline)도 섹션 lead처럼 출처별 bullet 목록으로 그려진다."""
+    for key in ("2026-12-08", "2026-12-08-evening"):
+        data = json.loads((ROOT / "data" / "briefings" / f"{key}.json").read_text(encoding="utf-8"))
+        expected = len([b for b in data["headline"].split("•") if b.strip()])
+        assert 4 <= expected <= 6, key
+
+        html = client.get(f"/briefing?date={key}").text
+        assert html.count('<ul class="briefing-headline summary-bullets">') == 1, key
+        assert '<p class="briefing-headline">' not in html, key
+        block = re.search(r'<ul class="briefing-headline summary-bullets">(.*?)</ul>', html, re.S).group(1)
+        assert len(re.findall(r"<li>", block)) == expected, key
+        assert "<li>•" not in block, key
+
+
+def test_briefing_headline_bullets_cite_sources_in_data():
+    """headline bullet마다 출처 태그가 있고, 그 태그가 같은 JSON의 item 출처와 이어진다."""
+    for key in ("2026-12-08", "2026-12-08-evening"):
+        data = json.loads((ROOT / "data" / "briefings" / f"{key}.json").read_text(encoding="utf-8"))
+        sources = {it.get("source_name") for s in data["sections"] for it in s["items"]}
+        summaries = " ".join(it.get("summary") or "" for s in data["sections"] for it in s["items"])
+        for bullet in [b.strip() for b in data["headline"].split("•") if b.strip()]:
+            m = re.match(r"\[([^\]]+)\]\s*(\S.*)", bullet, re.S)
+            assert m, f"{key}: 출처 태그 없음 → {bullet[:40]}"
+            tag = m.group(1)
+            assert f"[{tag}]" in summaries or tag in sources, f"{key}: 출처 불일치 [{tag}]"
+
+
 def test_instinct_summary_renders_as_paragraph(monkeypatch):
     """DB 산문 요약(오늘의 요약·카테고리 요약)은 bullet이 아니라 한 문단 <p>로 그려진다."""
     from datetime import datetime as _dt
