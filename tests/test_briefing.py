@@ -729,8 +729,8 @@ def test_briefing_lead_renders_as_bullets():
     assert "<li>•" not in html
 
 
-def test_instinct_summary_renders_as_bullets(monkeypatch):
-    """DB 산문 요약(오늘의 요약·카테고리 요약)도 같은 필터로 bullet 목록이 된다."""
+def test_instinct_summary_renders_as_paragraph(monkeypatch):
+    """DB 산문 요약(오늘의 요약·카테고리 요약)은 bullet이 아니라 한 문단 <p>로 그려진다."""
     from datetime import datetime as _dt
 
     prose = (
@@ -753,7 +753,8 @@ def test_instinct_summary_renders_as_bullets(monkeypatch):
     monkeypatch.setattr(supabase_db, "get_briefing_items_for_day", lambda day, limit=500: rows)
 
     html = client.get("/instinct-briefing?date=2026-12-08").text
-    assert 'class="summary-text summary-bullets"' in html
-    # 오늘의 요약(hero) 3문장 + 카테고리 요약 3문장
-    assert len(re.findall(r"<li>", html)) >= 6
-    assert "코스피는 2% 올라 5,300선을 회복했습니다.</li>" in html
+    # 오늘의 요약(hero)과 카테고리 요약 각각 산문 전체가 한 문단으로 유지된다
+    assert html.count(f'<p class="summary-text">{prose}</p>') == 2
+    assert "summary-bullets" not in html
+    assert "<li>" not in html
+    assert "코스피는 2% 올라 5,300선을 회복했습니다.</li>" not in html

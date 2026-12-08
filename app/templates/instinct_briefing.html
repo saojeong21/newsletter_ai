@@ -79,9 +79,7 @@
             <span class="daily-summary-edition-tag">{{ hero.label }}</span>
         </header>
         <div class="daily-summary-hero-body">
-            <ul class="summary-text summary-bullets">
-                {% for line in hero.card.summary_ko | as_bullets %}<li>{{ line }}</li>{% endfor %}
-            </ul>
+            <p class="summary-text">{{ hero.card.summary_ko | replace('\n', '<br>') | safe }}</p>
         </div>
     </section>
     {% endfor %}
@@ -148,9 +146,7 @@
                 </time>
             </div>
             <div class="card-summary">
-                <ul class="summary-text summary-bullets">
-                    {% for line in section.summary.summary_ko | as_bullets %}<li>{{ line }}</li>{% endfor %}
-                </ul>
+                <p class="summary-text">{{ section.summary.summary_ko | replace('\n', '<br>') | safe }}</p>
             </div>
         </article>
         {% endif %}
