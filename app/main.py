@@ -4,6 +4,7 @@
 
 import logging
 import os
+import re
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from typing import Optional
@@ -179,22 +180,88 @@ async def instinct_briefing(
         newer_date = dates[idx - 1] if idx > 0 else None
         older_date = dates[idx + 1] if idx + 1 < len(dates) else None
 
-    # 카테고리별 그룹핑 (고정 순서 + 미분류는 '기타'로 맨 뒤)
-    grouped: dict = {}
-    for a in articles:
-        grouped.setdefault(a.category or "기타", []).append(a)
+    # ── 카드 분류: 오늘의 요약 / 카테고리 요약 / 일반 + 아침·저녁 에디션 ──
+    # 판별 근거 (브리핑 에이전트의 기존 POST 규약, 별도 필드 불필요):
+    #   URL 프래그먼트  #daily-YYYY-MM-DD         → 아침 오늘의 요약
+    #                   #daily-YYYY-MM-DD-<slug>   → 아침 카테고리 요약
+    #                   #evening-YYYY-MM-DD(-<slug>) → 저녁 (동일)
+    #   제목 "(M/D 아침|저녁)" 꼬리표 → 요약 카드의 보조 판별
+    #   일반 카드(실제 기사 URL)는 적재 시각(KST) 14시 기준으로 아침/저녁 추정
+    def _classify(a):
+        frag = a.url.split("#", 1)[1] if a.url and "#" in a.url else ""
+        m = re.match(r"^(daily|evening)-\d{4}-\d{2}-\d{2}(-.+)?$", frag)
+        if m:
+            edition = "evening" if m.group(1) == "evening" else "morning"
+            kind = "section_summary" if m.group(2) else "daily_summary"
+            return kind, edition
+        title = (a.title or "").strip()
+        tm = re.search(r"\(\d{1,2}/\d{1,2}\s*(아침|저녁)\)\s*$", title)
+        if tm and "요약" in title:
+            kind = "daily_summary" if title.startswith("오늘의 요약") else "section_summary"
+            return kind, ("evening" if tm.group(1) == "저녁" else "morning")
+        ref = a.collected_at or a.published_at
+        kst_hour = (ref.hour + 9) % 24 if ref else 10
+        return "item", ("morning" if kst_hour < 14 else "evening")
 
-    sections = []
+    EDITION_META = [
+        ("evening", {"icon": "🌆", "label": "저녁 에디션", "time": "18:00"}),
+        ("morning", {"icon": "🌅", "label": "아침 에디션", "time": "10:00"}),
+    ]
+
+    daily_summaries = {}  # edition -> card (articles는 최신순이라 첫 번째가 최신)
+    buckets = {key: {} for key, _ in EDITION_META}  # edition -> category_title -> {"summary": card|None, "items": []}
+    for a in articles:
+        kind, edition = _classify(a)
+        if kind == "daily_summary":
+            daily_summaries.setdefault(edition, a)
+            continue
+        cat_title = a.category or "기타"
+        bucket = buckets[edition].setdefault(cat_title, {"summary": None, "items": []})
+        if kind == "section_summary":
+            if bucket["summary"] is None:
+                bucket["summary"] = a
+        else:
+            bucket["items"].append(a)
+
+    # 에디션별 섹션 조립 (카테고리 고정 순서 + 기타 맨 뒤)
+    editions = []
+    pill_counts: dict = {}
+    for ed_key, meta in EDITION_META:
+        grouped = buckets[ed_key]
+        sections = []
+        for no, cat in enumerate(supabase_db.BRIEFING_CATEGORIES, start=1):
+            bucket = grouped.pop(cat["title"], None)
+            if bucket and (bucket["items"] or bucket["summary"]):
+                sections.append({**cat, "no": no, "count": len(bucket["items"]),
+                                 "summary": bucket["summary"], "cards": bucket["items"]})
+                pill_counts[cat["key"]] = pill_counts.get(cat["key"], 0) + len(bucket["items"])
+        for title in sorted(grouped):  # '기타' 및 정의 외 카테고리
+            bucket = grouped[title]
+            if not (bucket["items"] or bucket["summary"]):
+                continue
+            sections.append({
+                "key": "etc", "title": title, "icon": "🗂️", "color": "#64748b",
+                "no": len(sections) + 1, "count": len(bucket["items"]),
+                "summary": bucket["summary"], "cards": bucket["items"],
+            })
+            pill_counts["etc"] = pill_counts.get("etc", 0) + len(bucket["items"])
+        if sections:
+            editions.append({"key": ed_key, **meta, "sections": sections,
+                             "count": sum(s["count"] for s in sections)})
+
+    # 필터 탭은 에디션을 가로질러 카테고리별로 표시
+    pills = []
     for no, cat in enumerate(supabase_db.BRIEFING_CATEGORIES, start=1):
-        cards = grouped.pop(cat["title"], [])
-        if cards:
-            sections.append({**cat, "no": no, "count": len(cards), "cards": cards})
-    for title in sorted(grouped):  # '기타' 및 정의 외 카테고리
-        cards = grouped[title]
-        sections.append({
-            "key": "etc", "title": title, "icon": "🗂️", "color": "#64748b",
-            "no": len(sections) + 1, "count": len(cards), "cards": cards,
-        })
+        if pill_counts.get(cat["key"]):
+            pills.append({"key": cat["key"], "no": no, "title": cat["title"], "count": pill_counts[cat["key"]]})
+    if pill_counts.get("etc"):
+        pills.append({"key": "etc", "no": len(pills) + 1, "title": "기타", "count": pill_counts["etc"]})
+
+    summary_heroes = [
+        {"edition": ed_key, "icon": meta["icon"], "label": meta["label"], "card": daily_summaries[ed_key]}
+        for ed_key, meta in EDITION_META
+        if ed_key in daily_summaries
+    ]
 
     # 선택된 KST 날짜를 라벨로 표시
     date_label = None
@@ -207,7 +274,9 @@ async def instinct_briefing(
         "instinct_briefing.html",
         {
             "request": request,
-            "sections": sections,
+            "summary_heroes": summary_heroes,
+            "editions": editions,
+            "pills": pills,
             "date_label": date_label,
             "selected_date": selected or "",
             "available_dates": dates,
@@ -215,7 +284,7 @@ async def instinct_briefing(
             "older_date": older_date,
             "today": (datetime.utcnow() + timedelta(hours=9)).strftime("%Y-%m-%d"),
             "article_count": len(articles),
-            "section_count": len(sections),
+            "section_count": sum(len(e["sections"]) for e in editions),
         },
     )
 
