@@ -176,7 +176,7 @@
 
                 <!-- 요약 -->
                 <div class="card-summary">
-                    <p class="summary-text">{{ item.summary }}</p>
+                    <p class="summary-text">{{ item.summary | replace('\n', '<br>') | safe }}</p>
                     {% if item.note %}
                     <p class="card-note">{{ item.note }}</p>
                     {% endif %}
